@@ -308,22 +308,25 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 400, { ok: false, code: 'BAD_REQUEST', error: err.message });
     }
 
-    const imageUrl = String(input.imageUrl || '').trim();
-    const qrUrl = String(input.qrUrl || '').trim();
+    const imageUrl = String(input.imageUrl || input.photoUrl || '').trim();
+    const token = String(input.token || '').trim();
+    const qrUrl = String(input.qrUrl || (token ? token : '')).trim();
     const qrContent = String(input.qrContent || '').trim();
 
-    if (!imageUrl || !(isHttpUrl(imageUrl) || /^data:image\//i.test(imageUrl))) {
+    if (imageUrl && !(isHttpUrl(imageUrl) || /^data:image\//i.test(imageUrl))) {
       return sendJson(res, 400, {
         ok: false,
+        success: false,
         code: 'INVALID_IMAGE_URL',
         error: 'সঠিক ছবির URL দিন (http/https অথবা data:image)',
       });
     }
-    if (!qrUrl || !(isHttpUrl(qrUrl) || qrContent)) {
+    if (!qrUrl && !qrContent && !input.jobId) {
       return sendJson(res, 400, {
         ok: false,
+        success: false,
         code: 'INVALID_QR_URL',
-        error: 'সঠিক QR কোডের URL দিন (অথবা QR-এর ভেতরের টেক্সট qrContent হিসেবে দিন)',
+        error: 'QR কোডের URL / টেক্সট অথবা jobId দিন',
       });
     }
 
@@ -345,10 +348,9 @@ const server = http.createServer(async (req, res) => {
     const bodyMode = ['none', 'text', 'json', 'form', 'query'].includes(input.bodyMode)
       ? input.bodyMode
       : config.bodyMode;
-    const body = {
-      imageUrl,
-      qrCodeUrl: qrUrl,
-    };
+    const body = {};
+    if (imageUrl) body.imageUrl = imageUrl;
+    if (qrUrl) body.qrCodeUrl = qrUrl;
     if (qrContent) body.qrContent = qrContent;
     if (input.includeAliases === true) {
       body.photoUrl = imageUrl;
@@ -393,9 +395,33 @@ const server = http.createServer(async (req, res) => {
     history.unshift(record);
     if (history.length > 30) history.length = 30;
     appendLog(record);
+    if (result.status) incrementUsage();
+
+    const rawBody = result.body ? result.body.slice(0, 4000) : '';
+    const cleanBody = /<body[^>]*>([\s\S]*?)<\/body>/i.test(rawBody)
+      ? rawBody.match(/<body[^>]*>([\s\S]*?)<\/body>/i)[1].replace(/<[^>]+>/g, '').trim()
+      : rawBody;
+    const message =
+      (result.parsed && typeof result.parsed === 'object'
+        ? result.parsed.message || result.parsed.error || cleanBody
+        : cleanBody || result.error) || 'No response from verification service.';
+    const hint = found
+      ? null
+      : "This endpoint requires a valid 'jobId' (query parameter). Provide a QR URL/data containing jobId, or enter jobId manually; the service rejects unknown or expired jobIds.";
 
     return sendJson(res, 200, {
       ok: result.ok,
+      success: result.ok,
+      http_status: result.status || 502,
+      message: typeof message === 'string' ? message : JSON.stringify(message),
+      hint,
+      diagnostics: {
+        jobId: found ? found.jobId : null,
+        jobIdSource: found ? found.source : null,
+        endpoint: result.request.url,
+        elapsedMs: result.elapsedMs,
+      },
+      raw_body: rawBody,
       jobId: found ? found.jobId : null,
       jobIdSource: found ? found.source : null,
       extractedDecodedUrl: found ? found.decodedUrl : null,

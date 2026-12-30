@@ -1,6 +1,7 @@
-# Face Verification Panel — AFRS Relay (Node)
+# Face Verification Panel — AFRS v3 Commence Relay (Node)
 
-Face Verification Panel UI + Node.js CORS-প্রক্সি রিলে, যা NIDW-এর AFRS ম্যাচ এন্ডপয়েন্টে অনুরোধ পাঠায়।
+zip-এর Face Verification Panel UI + Node.js CORS-প্রক্সি, যা এখন **আগের এন্ডপয়েন্ট** ব্যবহার করে:
+`POST https://prportal.nidw.gov.bd/nid-pub/afrs/v3/commence?jobId=...`
 
 ## চালানো
 ```bash
@@ -10,34 +11,33 @@ npm start
 ```
 
 ## UI
-zip-এর Face Verification Panel UI অক্ষুণ্ণ রাখা হয়েছে (`public/index.html`, `styles.css`, `app.js`, `manifest.json`, `icon.svg`)। শুধু ব্যাকএন্ড কলগুলো Node API-তে বদলানো হয়েছে:
-- `face.php` → `POST /api/verify`
-- `stats.php` → `GET /api/stats`
-- `mode.php` → `GET /api/mode`
+zip-এর UI অক্ষুণ্ণ (`public/index.html`, `styles.css`, `app.js`, `manifest.json`, `icon.svg`)। সাবমিট এখন `/api/submit`-এ যায় (`/api/verify` zip-এর বিকল্প এন্ডপয়েন্টের জন্য রাখা আছে)।
 
-ফর্মে তিনটি ইনপুট: **Cipher Base64 Token / QR Data**, **Photo URL**, **Upload Photo File** (JPEG/PNG/WebP, সর্বোচ্চ 5 MB)।
+- **Cipher Base64 Token / QR Data**: QR কোডের URL / ডিকোড করা টেক্সট / `jobId` পেস্ট করুন। URL-এ `jobId` থাকলে স্বয়ংক্রিয়ভাবে বের হয়।
+- **Photo URL**: ছবির লিংক (ঐচ্ছিক)।
+- **Upload Photo File**: ছবি আপলোড করলে সেটি data URL হিসেবে ছবির URL-এ পাঠানো হয়।
 
-## রিলে লজিক (`lib/nidw.js`)
-1. `https://services.nidw.gov.bd/nid-pub/` থেকে `_csrf` মেটা টোকেন ও সেশন কুকি নেওয়া।
-2. `POST https://services.nidw.gov.bd/nid-pub/claim-account/v2-afrs-check/MATCH` এ multipart/form-data পাঠানো: `cipher_b64` (সব whitespace সরানো), `photoUrl`, ঐচ্ছিক `photo_file`, সাথে `X-CSRF-TOKEN` হেডার ও কুকি।
-3. ফাইল থাকলে photoUrl পাঠানো হয় না; `example.com`/`localhost` প্লেসহোল্ডার URL কখনো পাঠানো হয় না।
-4. ফলাফল JSON হলে অপরিবর্তিত ফেরত, ব্যর্থ হলে `hint` + `diagnostics` যোগ; খালি 30x রিডাইরেক্ট হলে বোঝা যায় টোকেন/সেশন মেয়াদোত্তীর্ণ।
-5. ব্যবহারের সংখ্যা `data/usage.json`-এ রাখা হয়।
+## ব্যাকএন্ড (`/api/submit`)
+- `jobId` query প্যারামিটার বের করে (QR URL, নেস্টেড URL বা ম্যানুয়াল ইনপুট থেকে)।
+- `text/plain` বডিতে `imageUrl` ও `qrCodeUrl` পাঠায় (NIDW-এর এজ WAF `application/json`/`form` ব্লক করে)।
+- UI-Friendly ফলাফল: `success`, `http_status`, `message`, `hint`, `diagnostics`, `raw_body`।
+- বৈধ `jobId` ছাড়া `400 — Required String parameter 'jobId' is not present`; ভুল jobId-এ `400 — No afrs job found for jobId ...`।
 
 ## কনফিগারেশন
 | Env | ডিফল্ট | কাজ |
 |---|---|---|
-| `PORT` | `3000` | পোর্ট (Render স্বয়ংক্রিয়ভাবে সেট করে) |
+| `PORT` | `3000` | পোর্ট |
 | `HOST` | `0.0.0.0` | বাইন্ড ঠিকানা |
-| `NID_TARGET_URL` | `https://services.nidw.gov.bd/nid-pub/claim-account/v2-afrs-check/MATCH` | আপস্ট্রিম ম্যাচ এন্ডপয়েন্ট (সেট করলে ডেমো বাটন দেখায়) |
-| `NID_TIMEOUT_MS` | `45000` | আপস্ট্রিম টাইমআউট |
-| `ACCESS_KEY` | unset | সেট করলে `/api/verify` ও `/api/history`-এ `X-Access-Key` প্রয়োজন |
+| `AFRS_BASE_URL` | `https://prportal.nidw.gov.bd` | আপস্ট্রিম বেস |
+| `AFRS_ENDPOINT` | `/nid-pub/afrs/v3/commence` | ডিফল্ট এন্ডপয়েন্ট |
+| `AFRS_BODY_MODE` | `text` | `none` / `text` / `json` / `form` / `query` |
+| `AFRS_TIMEOUT_MS` | `60000` (Render) | টাইমআউট |
+| `ACCESS_KEY` | unset | সেট করলে `X-Access-Key` প্রয়োজন |
 
-পুরোনো `/api/submit` (AFRS v3 commence প্রক্সি) ও `/api/health`-ও রাখা আছে।
+বিকল্প `/api/verify` (zip-এর `v2-afrs-check/MATCH` CSRF রিলে) ও `/api/health`, `/api/stats`, `/api/mode` রাখা আছে।
 
-## Render-এ ডিপ্লয়
-`render.yaml` blueprint আছে। রিপো: https://github.com/claudeaisunset5-debug/afrs-submit-system
-লাইভ: https://afrs-submit-system.onrender.com
+## লাইভ
+https://afrs-submit-system.onrender.com · GitHub: `claudeaisunset5-debug/afrs-submit-system`
 
 ## টেস্ট
 ```bash
