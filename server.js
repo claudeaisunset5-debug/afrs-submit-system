@@ -153,7 +153,12 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, { items: history.slice(0, 30) });
   }
 
+  // Lightweight health check for Render/load balancers — must not depend on NIDW latency.
   if (p === '/api/health' && req.method === 'GET') {
+    return sendJson(res, 200, { ok: true, service: 'afrs-submit-system', at: new Date().toISOString() });
+  }
+
+  if (p === '/api/upstream-check' && req.method === 'GET') {
     const started = Date.now();
     const result = await requestUpstream({
       baseUrl: config.baseUrl,

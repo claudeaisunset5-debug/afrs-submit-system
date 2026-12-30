@@ -158,7 +158,7 @@
     dot.className = 'dot';
     text.textContent = 'চেক হচ্ছে...';
     try {
-      const r = await fetch('/api/health');
+      const r = await fetch('/api/upstream-check');
       const d = await r.json();
       dot.className = 'dot ' + (d.reachable ? 'ok' : 'err');
       text.textContent = d.reachable ? `আপস্ট্রিম জীবিত (HTTP ${d.status}, ${d.elapsedMs}ms)` : `সংযোগ ব্যর্থ: ${d.error || 'অজানা'}`;
