@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: afrs-submit-system
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: AFRS_TIMEOUT_MS
+        value: "60000"
+      - key: AFRS_RETRIES
+        value: "2"
+      # Uncomment and set a secret in Render Dashboard to require an access key:
+      # - key: ACCESS_KEY
+      #   sync: false

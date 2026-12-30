@@ -1,0 +1,15 @@
+{
+  "name": "afrs-submit-system",
+  "version": "1.0.0",
+  "private": true,
+  "description": "AFRS v3 commence submission system with local CORS proxy and web UI",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
