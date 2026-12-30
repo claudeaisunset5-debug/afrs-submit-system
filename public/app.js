@@ -1,284 +1,290 @@
 (() => {
+  'use strict';
+
   const $ = (id) => document.getElementById(id);
-  const form = $('form');
-  const alertBox = $('alert');
+
+  const form = $('verifyForm');
+  const tokenInput = $('token');
+  const urlInput = $('photoUrl');
+  const fileInput = $('photoFile');
+  const dropzone = $('dropzone');
+  const fileName = $('fileName');
+  const preview = $('filePreview');
   const submitBtn = $('submitBtn');
-  const resultCard = $('resultCard');
+  const submitText = submitBtn.querySelector('.submit-text');
+  const spinner = submitBtn.querySelector('.spinner');
+  const resultEl = $('result');
+  const usedEl = $('usedCount');
+  const demoBtn = $('demoBtn');
 
-  let jsqrPromise = null;
-  let lastResponse = '';
-  let accessKey = localStorage.getItem('afrs_access_key') || '';
+  let previewUrl = null;
 
-  function authHeaders() {
-    return accessKey ? { 'X-Access-Key': accessKey } : {};
+  /* ---- helpers ---- */
+
+  function showFile(file) {
+    if (!file) return;
+    fileName.textContent = file.name;
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    previewUrl = URL.createObjectURL(file);
+    preview.src = previewUrl;
+    preview.hidden = false;
   }
 
-  async function loadConfig() {
-    try {
-      const r = await fetch('/api/config');
-      const cfg = await r.json();
-      const field = $('accessKeyField');
-      if (cfg.authRequired) {
-        field.style.display = '';
-        $('accessKey').value = accessKey;
-        $('accessKey').addEventListener('input', (e) => {
-          accessKey = e.target.value.trim();
-          if (accessKey) localStorage.setItem('afrs_access_key', accessKey);
-          else localStorage.removeItem('afrs_access_key');
-        });
-      } else {
-        field.style.display = 'none';
-      }
-    } catch {}
+  function resetPreview() {
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    previewUrl = null;
+    preview.removeAttribute('src');
+    preview.hidden = true;
+    fileName.textContent = 'No file chosen';
   }
 
-  function setAlert(text, kind = 'info') {
-    alertBox.textContent = text;
-    alertBox.className = `msg ${kind}`;
-    alertBox.style.display = text ? '' : 'none';
+  // If the token text is a base64 data URI, show it as a preview too.
+  function previewDataUri(text) {
+    const m = /^data:image\/(jpeg|jpg|png|webp);base64,(.*)$/i.exec(text.trim());
+    if (!m) return false;
+    preview.src = text.trim();
+    preview.hidden = false;
+    fileName.textContent = 'Pasted base64 image';
+    return true;
   }
 
-  function isImageUrl(value) {
-    if (!value) return false;
-    if (/^data:image\//i.test(value)) return true;
-    return /\.(png|jpe?g|webp|gif|bmp)(\?|#|$)/i.test(value);
-  }
+  /* ---- file selection (FIX) ---- */
 
-  function loadJsQR() {
-    if (!jsqrPromise) {
-      jsqrPromise = new Promise((resolve, reject) => {
-        if (window.jsQR) return resolve(window.jsQR);
-        const s = document.createElement('script');
-        s.src = 'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js';
-        s.onload = () => (window.jsQR ? resolve(window.jsQR) : reject(new Error('jsQR লোড হয়নি')));
-        s.onerror = () => reject(new Error('jsQR লোড করা যায়নি (ইন্টারনেট ব্লক হতে পারে)'));
-        document.head.appendChild(s);
-      });
-    }
-    return jsqrPromise;
-  }
-
-  async function decodeQrImage(url) {
-    const jsQR = await loadJsQR();
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    await new Promise((resolve, reject) => {
-      img.onload = resolve;
-      img.onerror = () => reject(new Error('QR ইমেজ লোড করা যায়নি (CORS বা ভুল লিংক)'));
-      img.src = url;
-    });
-    const max = 1200;
-    const scale = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.round(img.naturalWidth * scale);
-    canvas.height = Math.round(img.naturalHeight * scale);
-    const ctx = canvas.getContext('2d');
-    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-    const data = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    const decoded = jsQR(data.data, data.width, data.height);
-    return decoded ? decoded.data : null;
-  }
-
-  function renderPreviews() {
-    const box = $('previews');
-    box.innerHTML = '';
-    for (const [label, url] of [['ছবি', $('imageUrl').value.trim()], ['QR কোড', $('qrUrl').value.trim()]]) {
-      if (!isImageUrl(url)) continue;
-      const fig = document.createElement('figure');
-      const img = document.createElement('img');
-      img.src = url;
-      img.alt = label;
-      img.referrerPolicy = 'no-referrer';
-      const cap = document.createElement('figcaption');
-      cap.textContent = label;
-      fig.append(img, cap);
-      box.appendChild(fig);
-    }
-  }
-
-  function guessJobId(text) {
-    if (!text) return null;
-    try {
-      const u = new URL(text);
-      for (const [k, v] of u.searchParams.entries()) {
-        if (/^(job_?id|frs_?job|qr_?job|job)$/i.test(k)) return v;
-      }
-    } catch {}
-    const m = text.match(/[?&](?:job_?id|frs_?job)=([^&#\s]+)/i) ||
-      text.match(/(?:job_?id|frs[-_]?id)\s*[:=]\s*["']?([A-Za-z0-9._~-]{4,})/i);
-    return m ? decodeURIComponent(m[1]) : null;
-  }
-
-  function showResult(data) {
-    resultCard.style.display = '';
-    const status = data.status;
-    const line = $('statusLine');
-    line.innerHTML = '';
-    const pill = document.createElement('span');
-    pill.className = 'pill ' + (data.ok ? 'ok' : status ? 'warn' : 'err');
-    pill.textContent = status ? `HTTP ${status}` : 'নেটওয়ার্ক ত্রুটি';
-    line.appendChild(pill);
-
-    const info = document.createElement('span');
-    info.className = 'pill';
-    info.textContent = `${data.elapsedMs ?? 0} ms`;
-    line.appendChild(info);
-
-    if (data.jobId) {
-      const job = document.createElement('span');
-      job.className = 'pill';
-      job.textContent = `jobId: ${data.jobId} (${data.jobIdSource})`;
-      line.appendChild(job);
-    }
-
-    const rAlert = $('resultAlert');
-    if (data.error) {
-      rAlert.innerHTML = `<div class="msg err">${escapeHtml(data.error)}</div>`;
-    } else if (status === 400 && String(data.response?.text || '').includes("Required String parameter 'jobId'")) {
-      rAlert.innerHTML = '<div class="msg warn">এন্ডপয়েন্টটি কাজ করছে, কিন্তু বৈধ jobId প্রয়োজন।</div>';
-    } else if (status === 400 && String(data.response?.text || '').includes('No afrs job found')) {
-      rAlert.innerHTML = '<div class="msg warn">এই jobId টি NIDW সিস্টেমে পাওয়া যায়নি (মেয়াদ শেষ বা ভুল jobId)।</div>';
+  fileInput.addEventListener('change', () => {
+    const file = fileInput.files && fileInput.files[0];
+    if (file) {
+      showFile(file);
+      // A chosen file wins over pasted token data.
+      if (tokenInput.value.trim().startsWith('data:image/')) tokenInput.value = '';
     } else {
-      rAlert.innerHTML = '';
+      resetPreview();
     }
-
-    lastResponse = JSON.stringify(data, null, 2);
-    $('resultBody').textContent = lastResponse;
-    $('requestInfo').textContent = JSON.stringify(data.request, null, 2);
-    $('headersInfo').textContent = JSON.stringify(data.headers, null, 2);
-  }
-
-  function escapeHtml(s) {
-    return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  }
-
-  async function checkHealth() {
-    const dot = $('healthDot');
-    const text = $('healthText');
-    dot.className = 'dot';
-    text.textContent = 'চেক হচ্ছে...';
-    try {
-      const r = await fetch('/api/upstream-check');
-      const d = await r.json();
-      dot.className = 'dot ' + (d.reachable ? 'ok' : 'err');
-      text.textContent = d.reachable ? `আপস্ট্রিম জীবিত (HTTP ${d.status}, ${d.elapsedMs}ms)` : `সংযোগ ব্যর্থ: ${d.error || 'অজানা'}`;
-    } catch (e) {
-      dot.className = 'dot err';
-      text.textContent = `লোকাল সার্ভার ত্রুটি: ${e.message}`;
-    }
-  }
-
-  async function loadHistory() {
-    try {
-      const r = await fetch('/api/history', { headers: authHeaders() });
-      const d = await r.json();
-      const body = $('historyBody');
-      if (!d.items || !d.items.length) {
-        body.innerHTML = '<tr><td colspan="5" style="color:var(--muted)">এখনো কোনো সাবমিশন নেই</td></tr>';
-        return;
-      }
-      body.innerHTML = d.items.map((it) => `<tr>
-        <td>${escapeHtml(new Date(it.at).toLocaleString('bn-BD'))}</td>
-        <td>${escapeHtml(it.jobId || '—')}</td>
-        <td>${it.status ? 'HTTP ' + it.status : 'ERR'}</td>
-        <td>${it.elapsedMs}</td>
-        <td title="${escapeHtml(it.responseBody || it.error || '')}">${escapeHtml((it.responseBody || it.error || '').slice(0, 90))}</td>
-      </tr>`).join('');
-    } catch {}
-  }
-
-  for (const id of ['imageUrl', 'qrUrl']) {
-    $(id).addEventListener('input', renderPreviews);
-  }
-  $('qrUrl').addEventListener('blur', () => {
-    const v = $('qrUrl').value.trim();
-    const found = guessJobId(v);
-    if (found && !$('jobId').value.trim()) $('jobId').value = found;
   });
+
+  ['dragenter', 'dragover'].forEach((ev) =>
+    dropzone.addEventListener(ev, (e) => {
+      e.preventDefault();
+      dropzone.classList.add('dragover');
+    })
+  );
+
+  ['dragleave', 'drop'].forEach((ev) =>
+    dropzone.addEventListener(ev, (e) => {
+      e.preventDefault();
+      dropzone.classList.remove('dragover');
+    })
+  );
+
+  dropzone.addEventListener('drop', (e) => {
+    const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (!file) return;
+    const dt = new DataTransfer();
+    dt.items.add(file);
+    fileInput.files = dt.files;
+    showFile(file);
+  });
+
+  // Clicking anywhere on the dropzone opens the file picker (FIX).
+  dropzone.addEventListener('click', (e) => {
+    if (e.target && e.target.closest('input')) return;
+    fileInput.click();
+  });
+
+  // If user pastes a base64 image into the token box, preview it.
+  tokenInput.addEventListener('input', () => {
+    const value = tokenInput.value.trim();
+    if (value.startsWith('data:image/')) previewDataUri(value);
+  });
+  tokenInput.addEventListener('paste', () => {
+    setTimeout(() => {
+      const value = tokenInput.value.trim();
+      if (value.startsWith('data:image/')) previewDataUri(value);
+    }, 0);
+  });
+
+  /* ---- stats ---- */
+
+  async function loadStats() {
+    try {
+      const res = await fetch('/api/stats', { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (typeof data.used === 'number') usedEl.textContent = String(data.used);
+    } catch (_) {
+      /* the counter is cosmetic: ignore failures */
+    }
+  }
+
+  async function loadMode() {
+    try {
+      const res = await fetch('/api/mode', { cache: 'no-store' });
+      const data = await res.json();
+      demoBtn.hidden = data.demo !== true;
+    } catch (_) {
+      demoBtn.hidden = true;
+    }
+  }
+
+  demoBtn.addEventListener('click', () => {
+    // Synthetic token only. Real NID tokens are never hard-coded here.
+    tokenInput.value = 'LOCAL_DEMO_TOKEN';
+    urlInput.value = '';
+    resetPreview();
+    form.requestSubmit ? form.requestSubmit() : form.dispatchEvent(new Event('submit', { cancelable: true }));
+  });
+
+  function setLoading(on) {
+    submitBtn.disabled = on;
+    spinner.hidden = !on;
+    submitText.textContent = on ? 'Verifying…' : 'Submit Verification';
+  }
+
+  /* ---- result rendering ---- */
+
+  function renderResult(data, httpStatus) {
+    const hasError =
+      data.success === false ||
+      data.error != null ||
+      /^(error|fail)/i.test(String(data.status ?? ''));
+    const ok =
+      !hasError &&
+      (data.success === true || (httpStatus >= 200 && httpStatus < 300));
+
+    resultEl.hidden = false;
+    resultEl.className = 'result ' + (ok ? 'result-success' : 'result-error');
+    resultEl.textContent = '';
+
+    const heading = document.createElement('h2');
+    heading.textContent = ok ? 'Verification successful' : 'Verification failed';
+    resultEl.appendChild(heading);
+
+    const message =
+      data.message ??
+      (data.error && typeof data.error === 'object' ? data.error.message : data.error) ??
+      (ok
+        ? 'The verification service accepted the request.'
+        : 'The verification service rejected the request.');
+
+    if (typeof message === 'string' && message.trim()) {
+      const p = document.createElement('p');
+      p.textContent = message;
+      resultEl.appendChild(p);
+    }
+
+    if (typeof data.hint === 'string' && data.hint.trim()) {
+      const hint = document.createElement('p');
+      hint.className = 'hint';
+      hint.textContent = data.hint;
+      resultEl.appendChild(hint);
+    }
+
+    const skip = new Set(['raw_body', 'message', 'error', 'hint', 'diagnostics']);
+    const entries = Object.entries(data).filter(
+      ([key, value]) =>
+        !skip.has(key) &&
+        (value === null || ['string', 'number', 'boolean'].includes(typeof value))
+    );
+
+    if (entries.length) {
+      const dl = document.createElement('dl');
+      dl.className = 'kv';
+      for (const [key, value] of entries) {
+        const dt = document.createElement('dt');
+        dt.textContent = key;
+        const dd = document.createElement('dd');
+        dd.textContent = String(value);
+        dl.append(dt, dd);
+      }
+      resultEl.appendChild(dl);
+    }
+
+    if (typeof data.raw_body === 'string' && data.raw_body) {
+      const raw = document.createElement('pre');
+      raw.textContent = data.raw_body;
+      resultEl.appendChild(raw);
+    }
+
+    const details = document.createElement('details');
+    const summary = document.createElement('summary');
+    summary.textContent = 'Raw response';
+    const json = document.createElement('pre');
+    json.textContent = JSON.stringify(data, null, 2);
+    details.append(summary, json);
+    resultEl.appendChild(details);
+
+    resultEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  function renderLocalError(title, message) {
+    resultEl.hidden = false;
+    resultEl.className = 'result result-error';
+    resultEl.textContent = '';
+    const heading = document.createElement('h2');
+    heading.textContent = title;
+    const p = document.createElement('p');
+    p.textContent = message;
+    resultEl.append(heading, p);
+    resultEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  /* ---- submit (FIX: never clear inputs / result incorrectly) ---- */
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
-    setAlert('', 'info');
-    submitBtn.disabled = true;
-    submitBtn.innerHTML = '<span class="spinner"></span> পাঠানো হচ্ছে...';
 
-    const payload = {
-      imageUrl: $('imageUrl').value.trim(),
-      qrUrl: $('qrUrl').value.trim(),
-      jobId: $('jobId').value.trim() || undefined,
-      qrContent: $('qrContent').value.trim() || undefined,
-      endpoint: $('endpoint').value.trim(),
-      bodyMode: $('bodyMode').value,
-      includeAliases: $('includeAliases').checked,
-      force: $('force').checked,
-    };
+    // Pasted QR/base64 data can contain line breaks; normalize before sending.
+    const token = tokenInput.value.replace(/\s+/g, '').trim();
+    const url = urlInput.value.trim();
+    const file = fileInput.files && fileInput.files[0];
+
+    if (!token && !url && !file) {
+      renderLocalError(
+        'Missing information',
+        'Please provide a token, photo URL, or photo file.'
+      );
+      return;
+    }
+
+    const fd = new FormData();
+    fd.append('cipher_b64', token);
+    fd.append('photoUrl', url);
+    if (file) fd.append('photo_file', file);
+
+    setLoading(true);
+    resultEl.hidden = true;
 
     try {
-      // QR ইমেজ হলে ক্লায়েন্টে ডিকোড করে ভেতরের টেক্সট/bjId বের করি
-      if (isImageUrl(payload.qrUrl) && !payload.qrContent) {
-        setAlert('QR ইমেজ ডিকোড করা হচ্ছে...', 'info');
-        try {
-          const decoded = await decodeQrImage(payload.qrUrl);
-          if (decoded) {
-            payload.qrContent = decoded;
-            if (!payload.jobId) payload.jobId = guessJobId(decoded) || undefined;
-            setAlert('QR কোড ডিকোড হয়েছে। এখন সাবমিট করা হচ্ছে...', 'ok');
-          } else {
-            setAlert('QR ইমেজ থেকে কোড পড়া যায়নি। QR-এর ভেতরের লিংক/টেক্সট নিচের ঘরে বসান অথবা jobId দিন।', 'warn');
-          }
-        } catch (err) {
-          setAlert(`QR ডিকোড ব্যর্থ: ${err.message}। QR-এর ভেতরের টেক্সট অথবা jobId ম্যানুয়ালি দিন।`, 'warn');
-        }
-      }
-
-      if ($('extra').value.trim()) {
-        try {
-          payload.extra = JSON.parse($('extra').value.trim());
-        } catch {
-          setAlert('অতিরিক্ত JSON ফিল্ডে ভুল ফরম্যাট আছে।', 'err');
-          return;
-        }
-      }
-
-      const res = await fetch('/api/submit', {
+      const res = await fetch('/api/verify', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify(payload),
+        body: fd,
+        headers: { Accept: 'application/json' },
       });
-      const data = await res.json();
-      if (!res.ok && data.code === 'MISSING_JOB_ID') {
-        setAlert(data.error, 'warn');
-        return;
+
+      const text = await res.text();
+      let data;
+      try {
+        data = JSON.parse(text);
+      } catch (_) {
+        data = {
+          success: false,
+          message: text.slice(0, 300) || 'Unexpected server response.',
+          http_status: res.status,
+        };
       }
-      showResult(data);
-      loadHistory();
-    } catch (err) {
-      setAlert(`সার্ভারের সাথে যোগাযোগ ব্যর্থ: ${err.message}`, 'err');
+
+      renderResult(data, res.status);
+      loadStats();
+    } catch (_) {
+      renderLocalError(
+        'Connection error',
+        'Could not reach the server. Check your connection and try again.'
+      );
     } finally {
-      submitBtn.disabled = false;
-      submitBtn.textContent = 'সাবমিট করুন';
+      setLoading(false);
+      // Inputs are intentionally preserved so the user can retry/edit.
     }
   });
 
-  $('healthBtn').addEventListener('click', checkHealth);
-  $('refreshHistory').addEventListener('click', loadHistory);
-  $('resetBtn').addEventListener('click', () => {
-    form.reset();
-    $('endpoint').value = '/nid-pub/afrs/v3/commence';
-    $('bodyMode').value = 'text';
-    resultCard.style.display = 'none';
-    setAlert('আপস্ট্রিম CORS ব্লক করে — এই লোকাল সার্ভার প্রক্সি হিসেবে কাজ করবে।', 'info');
-    renderPreviews();
-  });
-  $('copyBtn').addEventListener('click', async () => {
-    try {
-      await navigator.clipboard.writeText(lastResponse);
-      $('copyBtn').textContent = 'কপি হয়েছে';
-      setTimeout(() => ($('copyBtn').textContent = 'রেসপন্স কপি'), 1200);
-    } catch {}
-  });
-
-  loadConfig();
-  checkHealth();
-  loadHistory();
+  loadStats();
+  loadMode();
 })();

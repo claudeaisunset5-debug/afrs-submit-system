@@ -1,122 +1,129 @@
-<!DOCTYPE html>
-<html lang="bn">
+<!doctype html>
+<html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AFRS v3 Submit System</title>
-  <link rel="stylesheet" href="/style.css" />
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#ffe9f2">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="description" content="Face verification panel: submit a token, QR data, photo URL or photo file.">
+  <title>Face Verification Panel</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon.svg">
+  <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <div class="wrap">
-    <header>
-      <div>
-        <h1>AFRS v3 সাবমিট সিস্টেম</h1>
-        <div class="sub">ছবির URL + QR কোডের URL দিয়ে নির্দিষ্ট এন্ডপয়েন্টে সাবমিট করুন (লোকাল CORS প্রক্সি সহ)</div>
+  <header class="app-bar">
+    <h1 class="app-title">Face Verification Panel</h1>
+    <span class="avatar" aria-hidden="true">
+      <svg viewBox="0 0 48 48">
+        <defs>
+          <linearGradient id="avatarBg" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#8fd36f"/>
+            <stop offset="1" stop-color="#2f7d46"/>
+          </linearGradient>
+        </defs>
+        <circle cx="24" cy="24" r="24" fill="url(#avatarBg)"/>
+        <circle cx="24" cy="18.5" r="7.5" fill="#fff" opacity=".92"/>
+        <path d="M9 43c1.8-9 7.4-13.5 15-13.5S37.2 34 39 43" fill="#fff" opacity=".92"/>
+      </svg>
+    </span>
+  </header>
+
+  <main class="shell">
+    <section class="panel" aria-labelledby="panel-title">
+      <div class="badges">
+        <span class="badge badge-verification">
+          <svg class="badge-ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3Zm-1.2 13.4-3.2-3.2 1.5-1.5 1.7 1.7 4.3-4.3 1.5 1.5-5.8 5.8Z"/>
+          </svg>
+          Verification
+        </span>
+        <span class="badge badge-used">Used <span id="usedCount" class="badge-count">0</span></span>
       </div>
-      <div class="badge"><span class="dot" id="healthDot"></span><span id="healthText">আপস্ট্রিম চেক করা হয়নি</span></div>
-    </header>
 
-    <section class="card">
-      <h2>সাবমিশন ফর্ম</h2>
-      <div id="alert" class="msg info">
-        NIDW সার্ভারের CORSের কারণে ব্রাউজার থেকে সরাসরি কল করা যায় না। এই সিস্টেমের Node সার্ভার অনুরোধটি প্রক্সি করে পাঠায়।
-      </div>
+      <h2 id="panel-title" class="title">
+        <span class="title-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="currentColor">
+            <path d="M9 3 7.5 5H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3.5L15 3H9Zm3 5.5A5.5 5.5 0 1 1 6.5 14 5.5 5.5 0 0 1 12 8.5Zm0 2.5a3 3 0 1 0 3 3 3 3 0 0 0-3-3Z"/>
+          </svg>
+        </span>
+        Face Verification
+      </h2>
 
-      <form id="form">
-        <div class="field" id="accessKeyField" style="display:none">
-          <label for="accessKey">Access Key</label>
-          <input id="accessKey" type="text" placeholder="সার্ভারে সেট করা ACCESS_KEY" />
-        </div>
-        <div class="grid">
-          <div class="field">
-            <label for="imageUrl">ছবির URL *</label>
-            <input id="imageUrl" type="text" placeholder="https://example.com/photo.jpg" required />
-            <div class="hint">http/https ছবির লিংক (অথবা data:image/...)</div>
-          </div>
-          <div class="field">
-            <label for="qrUrl">QR কোডের URL *</label>
-            <input id="qrUrl" type="text" placeholder="QR-এর ভেতরের লিংক অথবা QR ইমেজের URL" required />
-            <div class="hint">QR ইমেজ হলে চইটি অটো ডিকোড করার চেষ্টা করবে</div>
-          </div>
-        </div>
+      <p class="tagline"><span class="dot" aria-hidden="true"></span> Automation · Secure · Fast <span class="dot" aria-hidden="true"></span></p>
+      <div class="rule" aria-hidden="true"></div>
 
-        <div class="grid">
-          <div class="field">
-            <label for="jobId">jobId (ঐচ্ছিক)</label>
-            <input id="jobId" type="text" placeholder="QR URL-এ থাকলে অটো বের হবে" />
-          </div>
-          <div class="field">
-            <label for="qrContent">QR কোডের ডিকোড করা টেক্সট (ঐচ্ছিক)</label>
-            <input id="qrContent" type="text" placeholder="QR স্ক্যান করে পাওয়া URL/টেক্সট" />
-          </div>
+      <form id="verifyForm" novalidate>
+        <label class="field-label" for="token">
+          <svg class="ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/>
+            <rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>
+          </svg>
+          Cipher Base64 Token / QR Data
+        </label>
+        <div class="token-wrap">
+          <textarea id="token" name="cipher_b64" rows="5" spellcheck="false"
+            placeholder="Paste authorized token or QR data here…"></textarea>
+          <span class="gear" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="currentColor">
+              <path d="M19.14 12.94a7.1 7.1 0 0 0 .05-.94 7.1 7.1 0 0 0-.05-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.61-.22l-2.39.96a7.3 7.3 0 0 0-1.62-.94l-.36-2.54a.5.5 0 0 0-.5-.42h-3.84a.5.5 0 0 0-.5.42l-.36 2.54c-.58.24-1.12.55-1.62.94l-2.39-.96a.5.5 0 0 0-.61.22L2.66 8.84a.5.5 0 0 0 .12.64l2.03 1.58c-.03.31-.05.62-.05.94s.02.63.05.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.14.24.42.34.61.22l2.39-.96c.5.39 1.04.7 1.62.94l.36 2.54c.04.24.25.42.5.42h3.84c.25 0 .46-.18.5-.42l.36-2.54a7.3 7.3 0 0 0 1.62-.94l2.39.96c.25.1.5 0 .61-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58ZM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7Z"/>
+            </svg>
+          </span>
         </div>
 
-        <details>
-          <summary>অ্যাডভান্সড সেটিংস (এন্ডপয়েন্ট / পেলোড)</summary>
-          <div class="grid" style="margin-top:12px">
-            <div class="field">
-              <label for="endpoint">এন্ডপয়েন্ট</label>
-              <input id="endpoint" type="text" value="/nid-pub/afrs/v3/commence" />
-            </div>
-            <div class="field">
-              <label for="bodyMode">বডি ফরম্যাট</label>
-              <select id="bodyMode">
-                <option value="text">Text/plain (ডিফল্ট — WAF বন্ধুত্বপূর্ণ)</option>
-                <option value="none">খালি বডি (পোর্টালের মতো)</option>
-                <option value="query">Query string</option>
-                <option value="json">JSON (এজ WAF ব্লক করতে পারে)</option>
-                <option value="form">Form URL-encoded</option>
-              </select>
-            </div>
-          </div>
-          <div class="field">
-            <label for="extra">অতিরিক্ত JSON ফিল্ড (ঐচ্ছিক)</label>
-            <textarea id="extra" placeholder='{"photoUrl": "...", "extraField": "value"}'></textarea>
-          </div>
-          <div class="row">
-            <label class="check"><input type="checkbox" id="includeAliases" /> ফিল্ডের অ্যালিয়াস যোগ করুন (photoUrl, image, qrUrl)</label>
-            <label class="check"><input type="checkbox" id="force" /> jobId ছাড়াই পাঠান (টেস্টিংয়ের জন্য)</label>
-          </div>
-        </details>
+        <label class="field-label" for="photoUrl">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <path d="M10 14a5 5 0 0 0 7 0l2-2a5 5 0 0 0-7-7l-1 1"/>
+            <path d="M14 10a5 5 0 0 0-7 0l-2 2a5 5 0 0 0 7 7l1-1"/>
+          </svg>
+          Photo URL <span class="optional">(Optional)</span>
+        </label>
+        <input id="photoUrl" name="photoUrl" type="url" inputmode="url"
+          placeholder="Leave empty if uploading a photo">
 
-        <div class="previews" id="previews"></div>
+        <span class="field-label">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 16V4"/><path d="m6 10 6-6 6 6"/><path d="M4 20h16"/>
+          </svg>
+          Upload Photo File <span class="optional">(Optional)</span>
+        </span>
+        <label class="dropzone" id="dropzone">
+          <span class="file-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="currentColor">
+              <path d="M6 2h7l5 5v15H6V2Zm2 11v6h8v-6l-2.6 2.6L12 13.2l-1.4 1.4L12 16l-4-3Z"/>
+            </svg>
+          </span>
+          <span class="choose">Choose file</span>
+          <span class="file-name" id="fileName">No file chosen</span>
+          <img id="filePreview" class="file-preview" alt="" hidden>
+          <input id="photoFile" name="photo_file" type="file"
+            accept="image/jpeg,image/png,image/webp" hidden>
+        </label>
 
-        <div class="row" style="margin-top:18px">
-          <button class="primary" id="submitBtn" type="submit">সাবমিট করুন</button>
-          <button type="button" id="healthBtn">সার্ভার চেক</button>
-          <button type="button" id="resetBtn">রিসেট</button>
-        </div>
+        <button type="button" class="demo-btn" id="demoBtn" hidden>
+          ▶ Run local demo (synthetic result)
+        </button>
+
+        <button type="submit" class="submit" id="submitBtn">
+          <svg class="plane" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M2 21 23 12 2 3l4 9-4 9Z"/>
+          </svg>
+          <span class="submit-text">Submit Verification</span>
+          <span class="spinner" hidden aria-hidden="true"></span>
+        </button>
       </form>
-    </section>
 
-    <section class="card" id="resultCard" style="display:none">
-      <div class="section-head">
-        <h2>রেসপন্স</h2>
-        <button class="small" id="copyBtn" type="button">রেসপন্স কপি</button>
-      </div>
-      <div class="status-line" id="statusLine"></div>
-      <div id="resultAlert"></div>
-      <pre id="resultBody"></pre>
-      <details style="margin-top:12px">
-        <summary>অনুরোধ ও হেডার দেখুন</summary>
-        <pre id="requestInfo" style="margin-top:10px"></pre>
-        <pre id="headersInfo" style="margin-top:10px"></pre>
-      </details>
-    </section>
+      <section id="result" class="result" hidden aria-live="polite"></section>
 
-    <section class="card">
-      <div class="section-head">
-        <h2>সাম্প্রতিক সাবমিশন</h2>
-        <button class="small" id="refreshHistory" type="button">রিফ্রেশ</button>
-      </div>
-      <div style="overflow:auto">
-        <table>
-          <thead><tr><th>সময়</th><th>jobId</th><th>স্ট্যাটাস</th><th>সময় (ms)</th><th>রেসপন্স</th></tr></thead>
-          <tbody id="historyBody"><tr><td colspan="5" style="color:var(--muted)">এখনো কোনো সাবমিশন নেই</td></tr></tbody>
-        </table>
-      </div>
+      <footer class="panel-footer">
+        <div class="swatches">WHITE · BLACK · PINK · BEGUN · NAVY</div>
+        <div class="copyright">© Face Verification Panel · v2.1</div>
+      </footer>
     </section>
-  </div>
-  <script src="/app.js"></script>
+  </main>
+  <script src="app.js?v=20261230"></script>
 </body>
 </html>

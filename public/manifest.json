@@ -1,0 +1,19 @@
+{
+  "name": "Face Verification Panel",
+  "short_name": "Face Verify",
+  "description": "Submit a token, QR data, photo URL or photo file for face verification.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#ffe9f2",
+  "theme_color": "#ffe9f2",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

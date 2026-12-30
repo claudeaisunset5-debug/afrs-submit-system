@@ -6,6 +6,10 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { requestUpstream, buildTarget, DEFAULT_BASE } = require('./lib/upstream');
 const { extractJobId, isHttpUrl, isImageUrl } = require('./lib/extract');
+const { submitVerification } = require('./lib/nidw');
+
+const DATA_DIR = path.join(__dirname, 'data');
+const USAGE_FILE = path.join(DATA_DIR, 'usage.json');
 
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const LOG_DIR = path.join(__dirname, 'logs');
@@ -91,6 +95,77 @@ function isAuthorized(req) {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
+function readUsage() {
+  try {
+    const data = JSON.parse(fs.readFileSync(USAGE_FILE, 'utf8'));
+    return Math.max(0, Number(data.used) || 0);
+  } catch {
+    return 0;
+  }
+}
+
+function incrementUsage() {
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    const tmp = USAGE_FILE + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify({ used: readUsage() + 1 }));
+    fs.renameSync(tmp, USAGE_FILE);
+  } catch {
+    // counter is cosmetic
+  }
+}
+
+function readRaw(req, maxBytes) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > maxBytes) {
+        reject(new Error('Request body too large'));
+        req.destroy();
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
+}
+
+function parseMultipart(buffer, contentType) {
+  const m = /boundary=(?:"([^"]+)"|([^;\s]+))/i.exec(contentType || '');
+  if (!m) return { fields: {}, file: null };
+  const boundary = Buffer.from('--' + (m[1] || m[2]));
+  const fields = {};
+  let file = null;
+  let start = buffer.indexOf(boundary);
+  while (start !== -1) {
+    const next = buffer.indexOf(boundary, start + boundary.length);
+    if (next === -1) break;
+    let seg = buffer.subarray(start + boundary.length, next);
+    if (seg.subarray(0, 2).toString() === '\r\n') seg = seg.subarray(2);
+    if (seg.subarray(-2).toString() === '\r\n') seg = seg.subarray(0, -2);
+    const end = seg.indexOf('\r\n\r\n');
+    if (end !== -1) {
+      const head = seg.subarray(0, end).toString('utf8');
+      const body = seg.subarray(end + 4);
+      const name = /name="([^"]+)"/i.exec(head);
+      if (name) {
+        const fn = /filename="([^"]*)"/i.exec(head);
+        if (fn) {
+          const ct = /Content-Type:\s*([^\r\n]+)/i.exec(head);
+          file = { name: fn[1] || 'photo', mime: ct ? ct[1].trim() : '', buffer: body };
+        } else {
+          fields[name[1]] = body.toString('utf8');
+        }
+      }
+    }
+    start = next;
+  }
+  return { fields, file };
+}
+
 function appendLog(entry) {
   try {
     fs.mkdirSync(LOG_DIR, { recursive: true });
@@ -151,6 +226,51 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 401, { ok: false, code: 'UNAUTHORIZED', error: 'Access key সঠিক নয়' });
     }
     return sendJson(res, 200, { items: history.slice(0, 30) });
+  }
+
+  if (p === '/api/stats' && req.method === 'GET') {
+    return sendJson(res, 200, { used: readUsage() });
+  }
+
+  if (p === '/api/mode' && req.method === 'GET') {
+    return sendJson(res, 200, { demo: !!process.env.NID_TARGET_URL });
+  }
+
+  if (p === '/api/verify' && req.method === 'POST') {
+    if (!isAuthorized(req)) {
+      return sendJson(res, 401, { success: false, message: 'Access key সঠিক নয়' });
+    }
+    try {
+      const raw = await readRaw(req, 6 * 1024 * 1024);
+      const ct = req.headers['content-type'] || '';
+      let input;
+      if (/multipart\/form-data/i.test(ct)) {
+        const parsed = parseMultipart(raw, ct);
+        input = {
+          cipherB64: parsed.fields.cipher_b64 || '',
+          photoUrl: parsed.fields.photoUrl || '',
+          photoFile: parsed.file,
+        };
+      } else {
+        const body = JSON.parse(raw.toString('utf8') || '{}');
+        input = {
+          cipherB64: body.cipher_b64 || body.cipherB64 || '',
+          photoUrl: body.photoUrl || '',
+          photoFile: body.photo_base64
+            ? {
+                name: body.photo_name || 'photo.jpg',
+                mime: '',
+                buffer: Buffer.from(String(body.photo_base64).replace(/^data:image\/[a-z]+;base64,/i, ''), 'base64'),
+              }
+            : null,
+        };
+      }
+      const result = await submitVerification(input);
+      if (result.relayed) incrementUsage();
+      return sendJson(res, result.status, result.payload);
+    } catch (err) {
+      return sendJson(res, 400, { success: false, message: err.message || 'Invalid request' });
+    }
   }
 
   // Lightweight health check for Render/load balancers — must not depend on NIDW latency.
