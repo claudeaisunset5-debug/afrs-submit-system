@@ -99,6 +99,16 @@ test('end-to-end /api/verify bootstraps CSRF and relays multipart to NIDW mock',
     assert.match(received.body, /name="cipher_b64"\r\n\r\nABC123/);
     assert.match(received.body, /filename="face\.png"/);
 
+    const override = await postMultipart({
+      cipher_b64: 'TOKEN2',
+      photoUrl: '',
+      session_cookie: 'JSESSIONID=fixed-session',
+      csrf_token: 'FIXED-CSRF',
+    }, null);
+    assert.equal(override.status, 200);
+    assert.equal(received.csrf, 'FIXED-CSRF');
+    assert.equal(received.cookie, 'JSESSIONID=fixed-session');
+
     const badPhoto = await postMultipart({ cipher_b64: 'TOKEN', photoUrl: '' }, Buffer.from('not an image'));
     assert.equal(badPhoto.status, 422);
     assert.equal(badPhoto.json.success, false);

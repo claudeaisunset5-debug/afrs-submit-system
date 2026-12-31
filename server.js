@@ -250,12 +250,16 @@ const server = http.createServer(async (req, res) => {
           cipherB64: parsed.fields.cipher_b64 || '',
           photoUrl: parsed.fields.photoUrl || '',
           photoFile: parsed.file,
+          sessionCookie: parsed.fields.session_cookie || parsed.fields.sessionCookie || '',
+          csrfToken: parsed.fields.csrf_token || parsed.fields.csrfToken || '',
         };
       } else {
         const body = JSON.parse(raw.toString('utf8') || '{}');
         input = {
           cipherB64: body.cipher_b64 || body.cipherB64 || '',
           photoUrl: body.photoUrl || '',
+          sessionCookie: body.session_cookie || body.sessionCookie || '',
+          csrfToken: body.csrf_token || body.csrfToken || '',
           photoFile: body.photo_base64
             ? {
                 name: body.photo_name || 'photo.jpg',

@@ -245,34 +245,23 @@
       return;
     }
 
-    // Convert chosen file to a data URL so it can be sent as the image URL.
-    let imageDataUrl = '';
-    if (file) {
-      imageDataUrl = await new Promise((resolve) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result || ''));
-        reader.onerror = () => resolve('');
-        reader.readAsDataURL(file);
-      });
-    }
-
-    const payload = {
-      token,
-      qrUrl: token,
-      qrContent: token,
-      imageUrl: file ? imageDataUrl : url,
-      photoUrl: url,
-      force: true,
-    };
+    const fd = new FormData();
+    fd.append('cipher_b64', token);
+    fd.append('photoUrl', url);
+    if (file) fd.append('photo_file', file);
+    const sessionCookie = ($('sessionCookie')?.value || '').trim();
+    const csrfToken = ($('csrfToken')?.value || '').trim();
+    if (sessionCookie) fd.append('session_cookie', sessionCookie);
+    if (csrfToken) fd.append('csrf_token', csrfToken);
 
     setLoading(true);
     resultEl.hidden = true;
 
     try {
-      const res = await fetch('/api/submit', {
+      const res = await fetch('/api/verify', {
         method: 'POST',
-        body: JSON.stringify(payload),
-        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: fd,
+        headers: { Accept: 'application/json' },
       });
 
       const text = await res.text();

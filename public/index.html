@@ -103,6 +103,16 @@
             accept="image/jpeg,image/png,image/webp" hidden>
         </label>
 
+        <details class="session-box">
+          <summary>সেশন কুকি / CSRF (ঐচ্ছিক — QR একই সেশনে তৈরি হলে)</summary>
+          <label class="field-label" for="sessionCookie">JSESSIONID / Cookie</label>
+          <input id="sessionCookie" type="text" autocomplete="off"
+            placeholder='JSESSIONID="..." অথবা পুরো Cookie হেডার'>
+          <label class="field-label" for="csrfToken">_csrf Token (X-CSRF-TOKEN)</label>
+          <input id="csrfToken" type="text" autocomplete="off" placeholder="ওই সেশনের _csrf মেটা ভ্যালু">
+          <p class="hint-note">QR টোকেন যে ব্রাউজার সেশনে জেনারেট হয়েছে, সেই সেশনের Cookie ও _csrf দিলে মিলের সম্ভাবনা বাড়ে।</p>
+        </details>
+
         <button type="button" class="demo-btn" id="demoBtn" hidden>
           ▶ Run local demo (synthetic result)
         </button>
